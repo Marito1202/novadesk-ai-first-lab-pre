@@ -1,0 +1,59 @@
+
+name: Validacion de trazabilidad
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  issues: read
+  pull-requests: read
+
+jobs:
+  traceability:
+    name: Verificar historia de usuario
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validar referencia a Issue
+        if: startsWith(github.event.pull_request.title, 'feat:')
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          body = os.environ.get("PR_BODY", "")
+
+          match = re.search(
+              r"(?im)^\s*(?:closes|fixes|resolves)\s+#(\d+)\b",
+              body
+          )
+
+          if not match:
+              print("::error::Falta vincular una Issue con Closes #N")
+              sys.exit(1)
+
+          issue_number = match.group(1)
+
+          result = subprocess.run(
+              [
+                  "gh", "issue", "view", issue_number,
+                  "--repo", os.environ["GITHUB_REPOSITORY"],
+                  "--json", "number,title,state"
+              ],
+              capture_output=True,
+              text=True
+          )
+
+          if result.returncode != 0:
+              print("::error::La Issue indicada no existe o no es accesible")
+              sys.exit(1)
+
+          print(f"Trazabilidad validada con Issue #{issue_number}")
+          print(result.stdout)
+          PY
