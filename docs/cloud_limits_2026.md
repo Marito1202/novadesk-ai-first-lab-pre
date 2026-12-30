@@ -10,3 +10,5 @@
 - Los Codespaces se detienen manualmente al acabar la clase; mantenerlos encendidos consume cuota. No proporcionan hosting permanente de aplicaciones.
 
 **Arquitectura didáctica**: GitHub web + Codespaces web + Projects + Actions, IA gratuita supervisada en navegador (Copilot Free o chat gratuito) y automatización reproducible por workflows. No Docker Desktop, Ollama ni modelos locales.
+
+### Línea de prueba Traceability ###
