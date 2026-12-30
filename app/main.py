@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 app = FastAPI(
     title="NovaDesk — AI Support Management API",
@@ -56,6 +56,16 @@ class TicketOut(TicketCreate):
 class StatusUpdate(BaseModel):
     status: Literal["open", "in_progress", "resolved"]
 
+class AssigneeUpdate(BaseModel):
+    assigned_to: str = Field(min_length=1, max_length=80)
+
+    @field_validator("assigned_to")
+    @classmethod
+    def non_blank_assignee(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("El responsable no puede estar vacío")
+        return cleaned
 
 @app.get("/health")
 def health():
@@ -111,3 +121,28 @@ def change_status(ticket_id: int, payload: StatusUpdate):
         db.execute("UPDATE tickets SET status=? WHERE id=?", (payload.status, ticket_id))
         db.commit()
         return dict(db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone())
+
+@app.patch("/tickets/{ticket_id}/assignee", response_model=TicketOut)
+def assign_ticket(ticket_id: int, payload: AssigneeUpdate):
+    with database() as db:
+        row = db.execute(
+            "SELECT id FROM tickets WHERE id=?",
+            (ticket_id,)
+        ).fetchone()
+
+        if row is None:
+            raise HTTPException(404, "Ticket no encontrado")
+
+        db.execute(
+            "UPDATE tickets SET assigned_to=? WHERE id=?",
+            (payload.assigned_to, ticket_id),
+        )
+
+        db.commit()
+
+        updated = db.execute(
+            "SELECT * FROM tickets WHERE id=?",
+            (ticket_id,)
+        ).fetchone()
+
+        return dict(updated)
