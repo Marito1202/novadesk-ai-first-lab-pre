@@ -1,0 +1,59 @@
+name: NovaDesk - Estados de historias
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize, ready_for_review, closed]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  sincronizar:
+    # La práctica está diseñada para PR internos del mismo repositorio.
+    # No concedemos acceso de escritura a código proveniente de forks.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Identificar la HU vinculada
+        id: hu
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+
+          body = os.environ.get("PR_BODY") or ""
+          match = re.search(r"(?im)^\s*(?:closes|fixes|resolves)\s+#(\d+)\b", body)
+          issue = match.group(1) if match else ""
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"issue={issue}\n")
+          print(f"Issue vinculada: #{issue}" if issue else "Sin referencia de cierre. No se modifica una Issue.")
+          PY
+
+      - name: Actualizar etiquetas de seguimiento
+        if: steps.hu.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ steps.hu.outputs.issue }}
+          PR_ACTION: ${{ github.event.action }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          set -euo pipefail
+          gh issue view "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" --json number --jq '.number'
+          if [[ "$PR_ACTION" == "closed" ]]; then
+            gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --remove-label 'estado:en-desarrollo' || echo 'La etiqueta de desarrollo no estaba asignada.'
+            if [[ "$PR_MERGED" == "true" ]]; then
+              gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+                --add-label 'estado:terminado'
+              echo "HU #$ISSUE_NUMBER: merge confirmado; etiqueta terminada."
+            else
+              echo "PR cerrado sin merge: HU #$ISSUE_NUMBER no se marca terminada."
+            fi
+          else
+            gh issue edit "$ISSUE_NUMBER" --repo "$GITHUB_REPOSITORY" \
+              --add-label 'estado:en-desarrollo'
+            echo "HU #$ISSUE_NUMBER: desarrollo en curso."
+          fi
